@@ -57,9 +57,34 @@ app.get("/file",async(req,res)=>{
  const raw=typeof req.query.url==="string"?req.query.url:"";let media;try{media=new URL(raw);}catch{return res.status(400).send("Invalid media URL.");}
  const allowed=["tiktokcdn.com","tiktokv.com","byteoversea.com","ibytedtos.com","akamaized.net","tikwm.com","tiktokcdn-us.com","bytecdn.cn"];
  if(media.protocol!=="https:"||!allowed.some(domain=>isHost(media.hostname.toLowerCase(),domain)))return res.status(400).send("This media host is not allowed.");
- try{const upstream=await axios.get(media.toString(),{responseType:"stream",timeout:30000,headers:{"User-Agent":"Mozilla/5.0",Referer:"https://www.tiktok.com/"},maxRedirects:4});
- const contentType=upstream.headers["content-type"]||"video/mp4";if(!contentType.startsWith("video/")&&!contentType.includes("octet-stream")){upstream.data.destroy();return res.status(502).send("The provider did not return a video file.");}
- res.setHeader("Content-Type",contentType);res.setHeader("Content-Disposition",'attachment; filename="oba-tiktok-video.mp4"');res.setHeader("Cache-Control","no-store");upstream.data.on("error",()=>{if(!res.headersSent)res.status(502);res.end();});upstream.data.pipe(res);
+ try{
+  // Follow media redirects manually so every destination is validated before a request is made.
+  let current=media;
+  let upstream;
+  const maxRedirects=4;
+  for(let hop=0;hop<=maxRedirects;hop++){
+   const host=current.hostname.toLowerCase();
+   if(current.protocol!=="https:"||current.username||current.password||!allowed.some(domain=>isHost(host,domain))){
+    return res.status(502).send("The media provider redirected to an address that is not allowed.");
+   }
+   upstream=await axios.get(current.toString(),{responseType:"stream",timeout:30000,headers:{"User-Agent":"Mozilla/5.0",Referer:"https://www.tiktok.com/"},maxRedirects:0,validateStatus:status=>status>=200&&status<400});
+   if(upstream.status>=300&&upstream.status<400){
+    const location=upstream.headers.location;
+    upstream.data?.destroy?.();
+    if(!location||hop===maxRedirects)return res.status(502).send("The media provider returned too many or invalid redirects.");
+    let next;
+    try{next=new URL(location,current);}catch{return res.status(502).send("The media provider returned an invalid redirect.");}
+    if(next.protocol!=="https:"||next.username||next.password||!allowed.some(domain=>isHost(next.hostname.toLowerCase(),domain))){
+     return res.status(502).send("The media provider redirected to an address that is not allowed.");
+    }
+    current=next;
+    continue;
+   }
+   break;
+  }
+  if(!upstream||upstream.status<200||upstream.status>=300)return res.status(502).send("The media provider did not return a video file.");
+  const contentType=upstream.headers["content-type"]||"video/mp4";if(!contentType.startsWith("video/")&&!contentType.includes("octet-stream")){upstream.data.destroy();return res.status(502).send("The provider did not return a video file.");}
+  res.setHeader("Content-Type",contentType);res.setHeader("Content-Disposition",'attachment; filename="oba-tiktok-video.mp4"');res.setHeader("Cache-Control","no-store");upstream.data.on("error",()=>{if(!res.headersSent)res.status(502);res.end();});upstream.data.pipe(res);
  }catch(error){console.error("Media download failed:",error.message);if(!res.headersSent)res.status(502).send("Could not start the download. Please try again.");}
 });
 app.get("/cobalt-file",async(req,res)=>{
