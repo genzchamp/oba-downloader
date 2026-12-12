@@ -1,0 +1,47 @@
+name: Notify search engines with IndexNow
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "public/**"
+      - ".github/workflows/indexnow.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit-urls:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out website files
+        uses: actions/checkout@v4
+
+      - name: Notify IndexNow
+        env:
+          INDEXNOW_KEY_FILE: "public/9d8e21dad459442198954055fec11512.txt"
+        run: |
+          KEY="$(tr -d '\r\n' < "$INDEXNOW_KEY_FILE")"
+          node - <<'NODE' > indexnow-payload.json
+          const key = process.env.INDEXNOW_KEY_FILE.split('/').pop().replace('.txt', '');
+          const host = 'obadownloader.site';
+          const urls = [
+            'https://obadownloader.site/',
+            'https://obadownloader.site/tiktok-downloader/',
+            'https://obadownloader.site/instagram-downloader/',
+            'https://obadownloader.site/facebook-video-downloader/',
+            'https://obadownloader.site/privacy.html'
+          ];
+          process.stdout.write(JSON.stringify({
+            host,
+            key,
+            keyLocation: 'https://' + host + '/' + key + '.txt',
+            urlList: urls
+          }));
+          NODE
+          curl --fail-with-body --silent --show-error \
+            -X POST "https://api.indexnow.org/indexnow" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            --data-binary @indexnow-payload.json
