@@ -3,6 +3,7 @@ const axios = require("axios");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
+const { isAllowedTikTokMediaUrl } = require("./lib/media-url-security");
 const app = express();
 const PORT = process.env.PORT || 3000;
 app.disable("x-powered-by");
@@ -55,16 +56,14 @@ app.get("/api",(_req,res)=>res.json({app:"ØBΛ Downloader",version:"2.4.0",stat
 app.get("/health",(_req,res)=>res.json({ok:true}));
 app.get("/file",async(req,res)=>{
  const raw=typeof req.query.url==="string"?req.query.url:"";let media;try{media=new URL(raw);}catch{return res.status(400).send("Invalid media URL.");}
- const allowed=["tiktokcdn.com","tiktokv.com","byteoversea.com","ibytedtos.com","akamaized.net","tikwm.com","tiktokcdn-us.com","bytecdn.cn"];
- if(media.protocol!=="https:"||!allowed.some(domain=>isHost(media.hostname.toLowerCase(),domain)))return res.status(400).send("This media host is not allowed.");
+ if(!isAllowedTikTokMediaUrl(media))return res.status(400).send("This media host is not allowed.");
  try{
   // Follow media redirects manually so every destination is validated before a request is made.
   let current=media;
   let upstream;
   const maxRedirects=4;
   for(let hop=0;hop<=maxRedirects;hop++){
-   const host=current.hostname.toLowerCase();
-   if(current.protocol!=="https:"||current.username||current.password||!allowed.some(domain=>isHost(host,domain))){
+   if(!isAllowedTikTokMediaUrl(current)){
     return res.status(502).send("The media provider redirected to an address that is not allowed.");
    }
    upstream=await axios.get(current.toString(),{responseType:"stream",timeout:30000,headers:{"User-Agent":"Mozilla/5.0",Referer:"https://www.tiktok.com/"},maxRedirects:0,validateStatus:status=>status>=200&&status<400});
@@ -74,7 +73,7 @@ app.get("/file",async(req,res)=>{
     if(!location||hop===maxRedirects)return res.status(502).send("The media provider returned too many or invalid redirects.");
     let next;
     try{next=new URL(location,current);}catch{return res.status(502).send("The media provider returned an invalid redirect.");}
-    if(next.protocol!=="https:"||next.username||next.password||!allowed.some(domain=>isHost(next.hostname.toLowerCase(),domain))){
+    if(!isAllowedTikTokMediaUrl(next)){
      return res.status(502).send("The media provider redirected to an address that is not allowed.");
     }
     current=next;
