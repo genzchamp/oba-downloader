@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  syntax-check:
+  dependency-and-syntax-check:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -21,5 +21,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - name: Install exactly from the lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check JavaScript syntax
         run: npm test
