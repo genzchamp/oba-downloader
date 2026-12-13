@@ -1,0 +1,25 @@
+name: Security checks
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - security/media-redirect-validation
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: npm test
