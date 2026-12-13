@@ -5,6 +5,10 @@ on:
     branches:
       - security/media-redirect-validation
 
+concurrency:
+  group: dependency-reconcile-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -39,6 +43,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add package-lock.json
             git commit -m "chore: reconcile npm lockfile with package manifest"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "package-lock.json is already aligned with package.json"
