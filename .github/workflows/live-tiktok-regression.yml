@@ -31,14 +31,19 @@ jobs:
           done
           cat /tmp/oba-downloader-smoke.log
           exit 1
-      - name: Test the supplied public TikTok Lite share link end to end
+      - name: Test the complete TikTok Lite share message end to end
         env:
-          SHARE_URL: https://vm.tiktok.com/ZSGkkdf4d/
+          SHARE_TEXT: >-
+            This post is shared via TikTok Lite. Download TikTok Lite to enjoy more posts:
+            https://vm.tiktok.com/ZSGkkdf4d/
         run: |
           set -euo pipefail
-          response=$(curl --silent --show-error --fail --get --data-urlencode "url=$SHARE_URL" http://127.0.0.1:3131/download)
-          echo "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(!j.success||j.platform!=="TikTok"||!j.data?.downloadUrl?.startsWith("/file?url=")){console.error(j);process.exit(1)}console.log("Provider returned a TikTok media URL:",j.data.title||"video")})'
-          download_path=$(echo "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(!j.success||!j.data?.downloadUrl)process.exit(1);process.stdout.write(j.data.downloadUrl)})')
+          http_code=$(curl --silent --show-error --get --data-urlencode "url=$SHARE_TEXT" --output /tmp/oba-download-response.json --write-out '%{http_code}' http://127.0.0.1:3131/download)
+          echo "Download API HTTP status: $http_code"
+          echo "Download API response:"
+          node -e 'const fs=require("fs");const raw=fs.readFileSync("/tmp/oba-download-response.json","utf8");try{const j=JSON.parse(raw);console.log(JSON.stringify(j,null,2));}catch{console.log(raw.slice(0,1200));}'
+          test "$http_code" = "200"
+          download_path=$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("/tmp/oba-download-response.json","utf8"));if(!j.success||j.platform!=="TikTok"||!j.data?.downloadUrl?.startsWith("/file?url=")){console.error("Unexpected successful response shape");process.exit(1)}process.stdout.write(j.data.downloadUrl)')
           status=$(curl --silent --show-error --location --max-time 120 --output /tmp/oba-live-test-video.mp4 --write-out '%{http_code}' "http://127.0.0.1:3131$download_path")
           bytes=$(wc -c < /tmp/oba-live-test-video.mp4)
           content_type=$(file --brief --mime-type /tmp/oba-live-test-video.mp4)
