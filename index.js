@@ -180,4 +180,8 @@ app.get("/download",async(req,res)=>{
  }catch(error){console.error("Download request failed:",error.message);return res.status(502).json({success:false,platform,message:"The platform or downloader service could not process this link right now. Please try again shortly."});}
 });
 app.get(/.*/,(req,res,next)=>{if(req.path.startsWith("/api/")||["/download","/file","/cobalt-file"].includes(req.path))return next();res.sendFile(path.join(__dirname,"public","index.html"));});
-app.listen(PORT,"0.0.0.0",()=>console.log(`ØBΛ Downloader listening on port ${PORT}`));
+if (require.main === module) {
+ app.listen(PORT,"0.0.0.0",()=>console.log(`ØBΛ Downloader listening on port ${PORT}`));
+}
+
+module.exports = app;
