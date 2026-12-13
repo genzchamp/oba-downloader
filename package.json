@@ -6,9 +6,13 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --check index.js"
+    "test": "node --test && node --check index.js"
   },
-  "keywords": ["video-downloader", "tiktok", "capacitor"],
+  "keywords": [
+    "video-downloader",
+    "tiktok",
+    "capacitor"
+  ],
   "author": "genzchamp",
   "license": "ISC",
   "type": "commonjs",
