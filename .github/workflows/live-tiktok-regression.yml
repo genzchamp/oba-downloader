@@ -1,5 +1,6 @@
 name: Live TikTok regression
 on:
+  workflow_dispatch:
   push:
     branches:
       - security/media-redirect-validation
