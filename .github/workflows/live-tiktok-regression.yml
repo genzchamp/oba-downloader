@@ -1,0 +1,55 @@
+name: Live TikTok regression
+on:
+  push:
+    branches:
+      - security/media-redirect-validation
+permissions:
+  contents: read
+jobs:
+  live-tiktok-download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out security branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Start isolated candidate server
+        run: |
+          PORT=3131 node index.js > /tmp/oba-downloader-smoke.log 2>&1 &
+          echo $! > /tmp/oba-downloader-smoke.pid
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3131/health >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/oba-downloader-smoke.log
+          exit 1
+      - name: Test the supplied public TikTok Lite share link end to end
+        env:
+          SHARE_URL: https://vm.tiktok.com/ZSGkkdf4d/
+        run: |
+          set -euo pipefail
+          response=$(curl --silent --show-error --fail --get --data-urlencode "url=$SHARE_URL" http://127.0.0.1:3131/download)
+          echo "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(!j.success||j.platform!=="TikTok"||!j.data?.downloadUrl?.startsWith("/file?url=")){console.error(j);process.exit(1)}console.log("Provider returned a TikTok media URL:",j.data.title||"video")})'
+          download_path=$(echo "$response" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(!j.success||!j.data?.downloadUrl)process.exit(1);process.stdout.write(j.data.downloadUrl)})')
+          status=$(curl --silent --show-error --location --max-time 120 --output /tmp/oba-live-test-video.mp4 --write-out '%{http_code}' "http://127.0.0.1:3131$download_path")
+          bytes=$(wc -c < /tmp/oba-live-test-video.mp4)
+          content_type=$(file --brief --mime-type /tmp/oba-live-test-video.mp4)
+          echo "Media proxy HTTP status: $status"
+          echo "Downloaded bytes: $bytes"
+          echo "Detected media type: $content_type"
+          test "$status" = "200"
+          test "$bytes" -gt 1024
+          case "$content_type" in video/*|application/octet-stream) ;; *) echo "Unexpected media type"; exit 1 ;; esac
+      - name: Stop isolated candidate server
+        if: always()
+        run: |
+          if [ -f /tmp/oba-downloader-smoke.pid ]; then
+            kill "$(cat /tmp/oba-downloader-smoke.pid)" || true
+          fi
