@@ -1,8 +1,9 @@
 const express = require("express");
 const axios = require("axios");
 const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
+const { rateLimit } = require("express-rate-limit");
 const path = require("path");
+const { isAllowedTikTokMediaUrl } = require("./lib/media-url-security");
 const app = express();
 const PORT = process.env.PORT || 3000;
 app.disable("x-powered-by");
@@ -55,11 +56,34 @@ app.get("/api",(_req,res)=>res.json({app:"ØBΛ Downloader",version:"2.4.0",stat
 app.get("/health",(_req,res)=>res.json({ok:true}));
 app.get("/file",async(req,res)=>{
  const raw=typeof req.query.url==="string"?req.query.url:"";let media;try{media=new URL(raw);}catch{return res.status(400).send("Invalid media URL.");}
- const allowed=["tiktokcdn.com","tiktokv.com","byteoversea.com","ibytedtos.com","akamaized.net","tikwm.com","tiktokcdn-us.com","bytecdn.cn"];
- if(media.protocol!=="https:"||!allowed.some(domain=>isHost(media.hostname.toLowerCase(),domain)))return res.status(400).send("This media host is not allowed.");
- try{const upstream=await axios.get(media.toString(),{responseType:"stream",timeout:30000,headers:{"User-Agent":"Mozilla/5.0",Referer:"https://www.tiktok.com/"},maxRedirects:4});
- const contentType=upstream.headers["content-type"]||"video/mp4";if(!contentType.startsWith("video/")&&!contentType.includes("octet-stream")){upstream.data.destroy();return res.status(502).send("The provider did not return a video file.");}
- res.setHeader("Content-Type",contentType);res.setHeader("Content-Disposition",'attachment; filename="oba-tiktok-video.mp4"');res.setHeader("Cache-Control","no-store");upstream.data.on("error",()=>{if(!res.headersSent)res.status(502);res.end();});upstream.data.pipe(res);
+ if(!isAllowedTikTokMediaUrl(media))return res.status(400).send("This media host is not allowed.");
+ try{
+  // Follow media redirects manually so every destination is validated before a request is made.
+  let current=media;
+  let upstream;
+  const maxRedirects=4;
+  for(let hop=0;hop<=maxRedirects;hop++){
+   if(!isAllowedTikTokMediaUrl(current)){
+    return res.status(502).send("The media provider redirected to an address that is not allowed.");
+   }
+   upstream=await axios.get(current.toString(),{responseType:"stream",timeout:30000,headers:{"User-Agent":"Mozilla/5.0",Referer:"https://www.tiktok.com/"},maxRedirects:0,validateStatus:status=>status>=200&&status<400});
+   if(upstream.status>=300&&upstream.status<400){
+    const location=upstream.headers.location;
+    upstream.data?.destroy?.();
+    if(!location||hop===maxRedirects)return res.status(502).send("The media provider returned too many or invalid redirects.");
+    let next;
+    try{next=new URL(location,current);}catch{return res.status(502).send("The media provider returned an invalid redirect.");}
+    if(!isAllowedTikTokMediaUrl(next)){
+     return res.status(502).send("The media provider redirected to an address that is not allowed.");
+    }
+    current=next;
+    continue;
+   }
+   break;
+  }
+  if(!upstream||upstream.status<200||upstream.status>=300)return res.status(502).send("The media provider did not return a video file.");
+  const contentType=upstream.headers["content-type"]||"video/mp4";if(!contentType.startsWith("video/")&&!contentType.includes("octet-stream")){upstream.data.destroy();return res.status(502).send("The provider did not return a video file.");}
+  res.setHeader("Content-Type",contentType);res.setHeader("Content-Disposition",'attachment; filename="oba-tiktok-video.mp4"');res.setHeader("Cache-Control","no-store");upstream.data.on("error",()=>{if(!res.headersSent)res.status(502);res.end();});upstream.data.pipe(res);
  }catch(error){console.error("Media download failed:",error.message);if(!res.headersSent)res.status(502).send("Could not start the download. Please try again.");}
 });
 app.get("/cobalt-file",async(req,res)=>{
@@ -67,13 +91,25 @@ app.get("/cobalt-file",async(req,res)=>{
  const target=safeCobaltUrl(typeof req.query.url==="string"?req.query.url:"");
  if(!target)return res.status(400).send("Invalid download address.");
  try{
-  const upstream=await axios.get(target,{responseType:"stream",timeout:90000,maxRedirects:0,validateStatus:status=>status>=200&&status<400,headers:{Accept:"*/*","User-Agent":"Mozilla/5.0"}});
-  if(upstream.status>=300&&upstream.status<400){
-   const redirected=safeCobaltUrl(new URL(upstream.headers.location||"",target).toString());
-   upstream.data?.destroy?.();
-   if(!redirected)return res.status(502).send("The engine redirected to an unexpected address.");
-   return res.redirect(302,"/cobalt-file?url="+encodeURIComponent(redirected));
+  // Follow only same-origin engine redirects, with a strict hop limit to prevent loops.
+  let current=target;
+  let upstream;
+  const maxRedirects=4;
+  for(let hop=0;hop<=maxRedirects;hop++){
+   upstream=await axios.get(current,{responseType:"stream",timeout:90000,maxRedirects:0,validateStatus:status=>status>=200&&status<400,headers:{Accept:"*/*","User-Agent":"Mozilla/5.0"}});
+   if(upstream.status>=300&&upstream.status<400){
+    const location=upstream.headers.location;
+    upstream.data?.destroy?.();
+    if(!location||hop===maxRedirects)return res.status(502).send("The engine returned too many or invalid redirects.");
+    let next;
+    try{next=safeCobaltUrl(new URL(location,current).toString());}catch{return res.status(502).send("The engine returned an invalid redirect.");}
+    if(!next)return res.status(502).send("The engine redirected to an unexpected address.");
+    current=next;
+    continue;
+   }
+   break;
   }
+  if(!upstream||upstream.status<200||upstream.status>=300)return res.status(502).send("The engine did not return a media file.");
   const type=String(upstream.headers["content-type"]||"application/octet-stream");
   if(type.includes("text/html")||type.includes("application/json")){upstream.data.destroy();return res.status(502).send("The engine did not return a media file.");}
   res.setHeader("Content-Type",type);
@@ -156,4 +192,8 @@ app.get("/download",async(req,res)=>{
  }catch(error){console.error("Download request failed:",error.message);return res.status(502).json({success:false,platform,message:"The platform or downloader service could not process this link right now. Please try again shortly."});}
 });
 app.get(/.*/,(req,res,next)=>{if(req.path.startsWith("/api/")||["/download","/file","/cobalt-file"].includes(req.path))return next();res.sendFile(path.join(__dirname,"public","index.html"));});
-app.listen(PORT,"0.0.0.0",()=>console.log(`ØBΛ Downloader listening on port ${PORT}`));
+if (require.main === module) {
+ app.listen(PORT,"0.0.0.0",()=>console.log(`ØBΛ Downloader listening on port ${PORT}`));
+}
+
+module.exports = app;

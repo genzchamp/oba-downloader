@@ -1,0 +1,63 @@
+name: Live TikTok regression
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - security/media-redirect-validation
+permissions:
+  contents: read
+jobs:
+  live-tiktok-download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out security branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Start isolated candidate server
+        run: |
+          PORT=3131 node index.js > /tmp/oba-downloader-smoke.log 2>&1 &
+          echo $! > /tmp/oba-downloader-smoke.pid
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3131/health >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/oba-downloader-smoke.log
+          exit 1
+      - name: Test the complete TikTok Lite share message end to end
+        env:
+          SHARE_TEXT: >-
+            This post is shared via TikTok Lite. Download TikTok Lite to enjoy more posts:
+            https://vm.tiktok.com/ZSGkkdf4d/
+        run: |
+          set -euo pipefail
+          http_code=$(curl --silent --show-error --get --data-urlencode "url=$SHARE_TEXT" --output /tmp/oba-download-response.json --write-out '%{http_code}' http://127.0.0.1:3131/download)
+          echo "Download API HTTP status: $http_code"
+          echo "Download API response:"
+          node -e 'const fs=require("fs");const raw=fs.readFileSync("/tmp/oba-download-response.json","utf8");try{const j=JSON.parse(raw);console.log(JSON.stringify(j,null,2));}catch{console.log(raw.slice(0,1200));}'
+          test "$http_code" = "200"
+          media_host=$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("/tmp/oba-download-response.json","utf8"));const raw=new URL(j.data.downloadUrl,"http://localhost").searchParams.get("url");if(!raw)process.exit(1);process.stdout.write(new URL(raw).hostname);')
+          echo "TikTok media host: $media_host"
+          download_path=$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("/tmp/oba-download-response.json","utf8"));if(!j.success||j.platform!=="TikTok"||!j.data?.downloadUrl?.startsWith("/file?url=")){console.error("Unexpected successful response shape");process.exit(1)}process.stdout.write(j.data.downloadUrl)')
+          status=$(curl --silent --show-error --location --max-time 120 --output /tmp/oba-live-test-video.mp4 --write-out '%{http_code}' "http://127.0.0.1:3131$download_path")
+          bytes=$(wc -c < /tmp/oba-live-test-video.mp4)
+          content_type=$(file --brief --mime-type /tmp/oba-live-test-video.mp4)
+          echo "Media proxy HTTP status: $status"
+          echo "Downloaded bytes: $bytes"
+          echo "Detected media type: $content_type"
+          test "$status" = "200"
+          test "$bytes" -gt 1024
+          case "$content_type" in video/*|application/octet-stream) ;; *) echo "Unexpected media type"; exit 1 ;; esac
+      - name: Stop isolated candidate server
+        if: always()
+        run: |
+          if [ -f /tmp/oba-downloader-smoke.pid ]; then
+            kill "$(cat /tmp/oba-downloader-smoke.pid)" || true
+          fi

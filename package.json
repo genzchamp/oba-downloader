@@ -6,9 +6,13 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --check index.js"
+    "test": "node --test && node --check index.js"
   },
-  "keywords": ["video-downloader", "tiktok", "capacitor"],
+  "keywords": [
+    "video-downloader",
+    "tiktok",
+    "capacitor"
+  ],
   "author": "genzchamp",
   "license": "ISC",
   "type": "commonjs",
@@ -21,6 +25,11 @@
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
     "@capacitor/core": "^7.4.3",
-    "@capacitor/android": "^7.4.3"
+    "@capacitor/android": "^7.4.3",
+    "nodemon": "^3.1.14"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "minimatch": "^11.0.8"
   }
 }
