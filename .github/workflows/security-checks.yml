@@ -9,7 +9,7 @@ on:
       - security/media-redirect-validation
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   dependency-and-syntax-check:
@@ -22,7 +22,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install exactly from the lockfile
+      - name: Apply compatible dependency security updates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/security/media-redirect-validation'
+        run: npm audit fix
+      - name: Commit dependency lockfile updates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/security/media-redirect-validation'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: apply compatible dependency security updates"
+            git push
+          fi
+      - name: Install exactly from the updated lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run automated tests and syntax checks
         run: npm test
