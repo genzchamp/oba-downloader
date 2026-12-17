@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Apply compatible dependency security updates
+      - name: Apply compatible dependency security updates (lockfile only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/security/media-redirect-validation'
         run: npm audit fix
       - name: Commit dependency lockfile updates
