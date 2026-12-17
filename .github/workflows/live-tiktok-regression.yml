@@ -43,6 +43,8 @@ jobs:
           echo "Download API response:"
           node -e 'const fs=require("fs");const raw=fs.readFileSync("/tmp/oba-download-response.json","utf8");try{const j=JSON.parse(raw);console.log(JSON.stringify(j,null,2));}catch{console.log(raw.slice(0,1200));}'
           test "$http_code" = "200"
+          media_host=$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("/tmp/oba-download-response.json","utf8"));const raw=new URL(j.data.downloadUrl,"http://localhost").searchParams.get("url");if(!raw)process.exit(1);process.stdout.write(new URL(raw).hostname);')
+          echo "TikTok media host: $media_host"
           download_path=$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("/tmp/oba-download-response.json","utf8"));if(!j.success||j.platform!=="TikTok"||!j.data?.downloadUrl?.startsWith("/file?url=")){console.error("Unexpected successful response shape");process.exit(1)}process.stdout.write(j.data.downloadUrl)')
           status=$(curl --silent --show-error --location --max-time 120 --output /tmp/oba-live-test-video.mp4 --write-out '%{http_code}' "http://127.0.0.1:3131$download_path")
           bytes=$(wc -c < /tmp/oba-live-test-video.mp4)
