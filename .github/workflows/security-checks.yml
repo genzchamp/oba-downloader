@@ -24,5 +24,7 @@ jobs:
           cache: npm
       - name: Install exactly from the lockfile
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check JavaScript syntax
+      - name: Run automated tests and syntax checks
         run: npm test
+      - name: Audit dependency vulnerabilities
+        run: npm audit --audit-level=high
