@@ -1,14 +1,19 @@
 {
   "id": "/",
-  "name": "ØBΛ Downloader",
-  "short_name": "ØBΛ Downloader",
-  "description": "A premium, mobile-first video downloader.",
+  "name": "OBA Downloader",
+  "short_name": "OBA",
+  "description": "Download supported public TikTok videos, Instagram Reels and Facebook videos with OBA Downloader.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#090b0a",
-  "theme_color": "#0b0d0b",
+  "background_color": "#050505",
+  "theme_color": "#050505",
   "icons": [
-    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
   ]
 }
