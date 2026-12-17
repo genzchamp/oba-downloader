@@ -91,13 +91,25 @@ app.get("/cobalt-file",async(req,res)=>{
  const target=safeCobaltUrl(typeof req.query.url==="string"?req.query.url:"");
  if(!target)return res.status(400).send("Invalid download address.");
  try{
-  const upstream=await axios.get(target,{responseType:"stream",timeout:90000,maxRedirects:0,validateStatus:status=>status>=200&&status<400,headers:{Accept:"*/*","User-Agent":"Mozilla/5.0"}});
-  if(upstream.status>=300&&upstream.status<400){
-   const redirected=safeCobaltUrl(new URL(upstream.headers.location||"",target).toString());
-   upstream.data?.destroy?.();
-   if(!redirected)return res.status(502).send("The engine redirected to an unexpected address.");
-   return res.redirect(302,"/cobalt-file?url="+encodeURIComponent(redirected));
+  // Follow only same-origin engine redirects, with a strict hop limit to prevent loops.
+  let current=target;
+  let upstream;
+  const maxRedirects=4;
+  for(let hop=0;hop<=maxRedirects;hop++){
+   upstream=await axios.get(current,{responseType:"stream",timeout:90000,maxRedirects:0,validateStatus:status=>status>=200&&status<400,headers:{Accept:"*/*","User-Agent":"Mozilla/5.0"}});
+   if(upstream.status>=300&&upstream.status<400){
+    const location=upstream.headers.location;
+    upstream.data?.destroy?.();
+    if(!location||hop===maxRedirects)return res.status(502).send("The engine returned too many or invalid redirects.");
+    let next;
+    try{next=safeCobaltUrl(new URL(location,current).toString());}catch{return res.status(502).send("The engine returned an invalid redirect.");}
+    if(!next)return res.status(502).send("The engine redirected to an unexpected address.");
+    current=next;
+    continue;
+   }
+   break;
   }
+  if(!upstream||upstream.status<200||upstream.status>=300)return res.status(502).send("The engine did not return a media file.");
   const type=String(upstream.headers["content-type"]||"application/octet-stream");
   if(type.includes("text/html")||type.includes("application/json")){upstream.data.destroy();return res.status(502).send("The engine did not return a media file.");}
   res.setHeader("Content-Type",type);
