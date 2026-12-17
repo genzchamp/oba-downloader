@@ -24,7 +24,7 @@ jobs:
           cache: npm
       - name: Apply compatible dependency security updates
         if: github.event_name == 'push' && github.ref == 'refs/heads/security/media-redirect-validation'
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        run: npm audit fix
       - name: Commit dependency lockfile updates
         if: github.event_name == 'push' && github.ref == 'refs/heads/security/media-redirect-validation'
         run: |
